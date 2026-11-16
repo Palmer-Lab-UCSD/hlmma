@@ -13,8 +13,8 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
 // stream_ctg_assoc_
-Rcpp::List stream_ctg_assoc_(bconn_t bconn, const char* format_id, const Rcpp::NumericVector& phenotypes, const Rcpp::NumericMatrix& covariates, const Rcpp::NumericMatrix& grm, const Rcpp::List& var_components);
-RcppExport SEXP _hwas_stream_ctg_assoc_(SEXP bconnSEXP, SEXP format_idSEXP, SEXP phenotypesSEXP, SEXP covariatesSEXP, SEXP grmSEXP, SEXP var_componentsSEXP) {
+Rcpp::List stream_ctg_assoc_(bconn_t bconn, const char* format_id, const Rcpp::NumericVector& phenotypes, const Rcpp::NumericMatrix& covariates, const Rcpp::NumericMatrix& grm, const Rcpp::List& var_components, const double row_sum);
+RcppExport SEXP _hwas_stream_ctg_assoc_(SEXP bconnSEXP, SEXP format_idSEXP, SEXP phenotypesSEXP, SEXP covariatesSEXP, SEXP grmSEXP, SEXP var_componentsSEXP, SEXP row_sumSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -24,7 +24,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type covariates(covariatesSEXP);
     Rcpp::traits::input_parameter< const Rcpp::NumericMatrix& >::type grm(grmSEXP);
     Rcpp::traits::input_parameter< const Rcpp::List& >::type var_components(var_componentsSEXP);
-    rcpp_result_gen = Rcpp::wrap(stream_ctg_assoc_(bconn, format_id, phenotypes, covariates, grm, var_components));
+    Rcpp::traits::input_parameter< const double >::type row_sum(row_sumSEXP);
+    rcpp_result_gen = Rcpp::wrap(stream_ctg_assoc_(bconn, format_id, phenotypes, covariates, grm, var_components, row_sum));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -244,7 +245,7 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_hwas_stream_ctg_assoc_", (DL_FUNC) &_hwas_stream_ctg_assoc_, 6},
+    {"_hwas_stream_ctg_assoc_", (DL_FUNC) &_hwas_stream_ctg_assoc_, 7},
     {"_hwas_assoc_no_covars_", (DL_FUNC) &_hwas_assoc_no_covars_, 4},
     {"_hwas_bread", (DL_FUNC) &_hwas_bread, 1},
     {"_hwas_bclose", (DL_FUNC) &_hwas_bclose, 1},

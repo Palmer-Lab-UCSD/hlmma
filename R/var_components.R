@@ -194,14 +194,24 @@ reml_vars_ <- function(phenotypes, grm, design_matrix) {
     if (df < 2)
         stop("Fewer than 2 residual degrees of freedom.")
 
-    qmat <- qr.Q(qr_decomp, complete=TRUE)[, (qr_decomp$rank+1):nsamps]
+    # qmat <- qr.Q(qr_decomp, complete=TRUE)[, (qr_decomp$rank+1):nsamps]
 
-    eig_reml <- eigen(t(qmat) %*% grm %*% qmat, TRUE)
+    reml_cov <- qr.qty(qr_decomp, grm)[-seq_len(qr_decomp$rank),,
+                                       drop=FALSE]
+    reml_cov <- qr.qty(qr_decomp, t(reml_cov))[-seq_len(qr_decomp$rank),,
+                                               drop=FALSE]
+    # ensure symmetry
+    reml_cov <- 0.5 * (reml_cov + t(reml_cov))
+
+    # eig_reml <- eigen(t(qmat) %*% grm %*% qmat, TRUE)
+    eig_reml <- eigen(reml_cov, TRUE)
     lambda <- clean_eigenvalues(eig_reml$values)
 
-    reml_transformation = qmat %*% eig_reml$vectors
+    # reml_transformation = qmat %*% eig_reml$vectors
 
-    transformed_y <- as.vector(t(reml_transformation) %*% phenotypes)
+    #transformed_y <- as.vector(t(reml_transformation) %*% phenotypes)
+    transformed_y <- drop(crossprod(eig_reml$vectors, 
+                                    qr.qty(qr_decomp, phenotypes)[-seq_len(qr_decomp$rank)]))
     transformed_y_sq <- transformed_y * transformed_y
 
     if (sum(transformed_y_sq) == 0)

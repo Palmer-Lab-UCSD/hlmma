@@ -1,5 +1,5 @@
 Package: hwas
-Version: 0.3.1
+Version: 0.3.2
 Date: 2026-04-23
 Title: bcf reader for R and genetic association analysis
 Author: Robert Vogel [aut,cre]

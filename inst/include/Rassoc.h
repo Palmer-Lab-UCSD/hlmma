@@ -11,6 +11,7 @@
 #include <new>
 #include <map>
 #include <limits>
+#include <functional>
 
 
 // R headers
@@ -26,6 +27,17 @@
 
 typedef Eigen::Map<Eigen::MatrixXd> mapmat_t;
 typedef Eigen::Map<Eigen::VectorXd> mapvec_t;
+
+template <typename T>
+using func_gload_t = std::function<void(Eigen::MatrixXd&,
+        bcfio::BcfRecord<T>*)>;
+
+template <typename T>
+using func_gload_kernel_t = std::function<void(Eigen::MatrixXd&,
+        const T*,
+        const uint32_t,
+        const uint16_t)>;
+//     f_gmat_kernel_t;
 
 
 enum struct StatStatus: int {
@@ -147,23 +159,61 @@ struct MatrixBlock {
 };
 
 
-//
 template <typename T>
-void update_genetic_data_matrix_(Eigen::MatrixXd& gdata,
-        const bcfio::BcfRecord<T>* brec) {
+func_gload_t<T> select_func_gmat_update(const double row_sum) {
 
-    T* data = brec->data;
-    uint16_t kfounders = brec->ncol;
-    uint16_t gdata_ncol = kfounders - 1;
-    // uint16_t gdata_ncol = kfounders;
+    func_gload_kernel_t<T> kernel;
+    
+    if (row_sum == 0)
+        kernel = [] (Eigen::MatrixXd& gdata, 
+                const T* data,
+                const uint32_t nrow,
+                const uint16_t ncol) {
 
-    for (uint32_t i = 0; i < brec->nrow; i++) {
-        for (uint16_t j = 0; j < gdata_ncol; j++)
-            gdata(i, j) = data[j];
+            for (uint32_t i = 0; i < nrow; i++) {
+                for (uint16_t j = 0; j < ncol; j++)
+                    gdata(i, j) = data[j];
 
-        data += kfounders;
+                data += ncol;
+            }
+        };
+    else {
+        kernel = [row_sum] (Eigen::MatrixXd& gdata, 
+                const T* data,
+                const uint32_t nrow,
+                const uint16_t ncol) {
+
+            double empirical_sum = 0;
+            double multiplier = 0;
+            for (uint32_t i = 0; i < nrow; i++) {
+                empirical_sum = 0;
+                for (uint16_t j = 0; j < ncol; j++)
+                    empirical_sum += static_cast<double>(data[j]);
+
+                multiplier = row_sum / empirical_sum;
+                for (uint16_t j = 0; j < ncol; j++)
+                    gdata(i, j) = data[j] * multiplier;
+
+                data += ncol;
+            }
+        };
     }
+    
+    return [kernel = std::move(kernel)](Eigen::MatrixXd& gdata, 
+            bcfio::BcfRecord<T>* brec) {
+        kernel(gdata, brec->data, brec->nrow, brec->ncol);
+    };
 }
+
+//            for (uint16_t j = 0; j < brec->ncol; j++)
+//                gdata(i, j) = data[j];
+//
+// template <typename T>
+// void update_genetic_data_matrix_(Eigen::MatrixXd& gdata,
+//         const bcfio::BcfRecord<T>* brec) {
+// 
+// }
+
 
 // Here we load records, one-at-a-time, for association analysis.
 // The resulting F - statistic and position are stored as C++
@@ -181,7 +231,8 @@ Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
         const char* format_id,
         const Eigen::VectorXd& y,
         const Eigen::MatrixXd& covars,
-        const Eigen::MatrixXd& eig_transform) {
+        const Eigen::MatrixXd& eig_transform,
+        func_gload_t<T> func_gmat_update) {
 
 
     // Prepare variables and run OLS on reduced model.  
@@ -189,15 +240,8 @@ Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
 
     Eigen::VectorXd ytransformed = eig_transform * y;
 
-    // The reduced model is an intercept + covariates.  Moreover,
-    // the reduced model needs to be transformed into the diagonlized
-    // basis using eig_transform
-    Eigen::Index p_reduced = covars.cols() + 1;
-
-    // Add intercept term
-    Eigen::MatrixXd x_reduced = Eigen::MatrixXd::Ones(nsamps, p_reduced);
-    x_reduced.block(0, 1, nsamps, covars.cols()) = covars;
-    x_reduced = eig_transform * x_reduced;
+    Eigen::Index p_reduced = covars.cols();
+    Eigen::MatrixXd x_reduced = eig_transform * covars;
 
     // Allocate memory for error vector
     Eigen::VectorXd yerr(nsamps);
@@ -212,9 +256,9 @@ Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
     // Prepare genetic data matrices.  The genetic data consists of two
     // matrices.  The first is gdata, it is the matrix that bcf records
     // are copied.  The second is xfull, which is the design matrix of
-    // the full model.  The first set of columns are the intercept and
-    // reduced model (transformed) and the second set are for genetic
-    // data.  When the genetic data are loaded into gdata, they are
+    // the full model.  The first set of columns are the reduced model
+    // (transformed) and the second set are for genetic data.
+    // When the genetic data are loaded into gdata, they are
     // transformed by the matrix eig_transform and inserted into the xfull
     // design matrix using Eigen matrix blocks.  Block indices are
     // organized in the MatrixBlock struct.
@@ -223,7 +267,7 @@ Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
     if (status != Status::Success)
         Rcpp::stop(status_msg(status));
 
-    Eigen::Index gdata_ncols = static_cast<Eigen::Index>(kfeatures - 1);
+    Eigen::Index gdata_ncols = static_cast<Eigen::Index>(kfeatures);
 
     Eigen::Index p_full = p_reduced + gdata_ncols;
     MatrixBlock gblc { 0, p_reduced, nsamps, gdata_ncols };
@@ -285,7 +329,7 @@ Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
         }
 
         // update 
-        update_genetic_data_matrix_<T>(gdata, brec.get());
+        func_gmat_update(gdata, brec.get());
         if (status != Status::Success)
             Rcpp::stop(status_msg(status));
 
@@ -313,19 +357,6 @@ Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
 }
 
 
-
-
-
-// List 
-
-
-Rcpp::List stream_ctg_assoc_no_covs_(bconn_t bconn,
-        const char* format_id,
-        const Rcpp::NumericVector& phenotypes,
-        const Rcpp::NumericMatrix& grm,
-        const Rcpp::List& var_components);
-
-
 // @brief Interface between C++ implementation and R function
 // @description Users call stream_ctg_assoc function in the file R/assoc.R
 //  to run association analysis.  The R function is responsible for basic
@@ -344,7 +375,8 @@ Rcpp::List stream_ctg_assoc_(bconn_t bconn,
         const Rcpp::NumericVector& phenotypes,
         const Rcpp::NumericMatrix& covariates,
         const Rcpp::NumericMatrix& grm,
-        const Rcpp::List& var_components);
+        const Rcpp::List& var_components,
+        const double row_sum);
 
 
 Rcpp::List assoc_no_covars_(const Rcpp::NumericMatrix&,

@@ -21,6 +21,26 @@ invalid_data_msg <- function(is_valid) {
 }
 
 
+is_valid_row_sum <- function(row_sum, k_genetic_vals) {
+    if (!is.vector(row_sum, mode="numeric") || length(row_sum) != 1)
+        return(NewIsValid(FALSE,
+                   "row_sum must be an number >= 0"))
+
+    if (k_genetic_vals == 1 && row_sum != 0)
+        return(NewIsValid(FALSE,
+                   paste("When the genetic data is length 1 per",
+                         "sample per genomic coordinate row_sums must",
+                         "be 0")))
+
+    if (row_sum < 0)
+        return(NewIsValid(FALSE,
+                   paste("Row sum must be a positive number and zero if",
+                   "there is no constraint on the sum of genetic",
+                   "values of a sample at a single genomic coordinate.")))
+
+    return(NewIsValid(TRUE))
+}
+
 is_valid_phenotypes <- function(y) {
     if (!is.vector(y, mode="numeric"))
         return(NewIsValid(FALSE,

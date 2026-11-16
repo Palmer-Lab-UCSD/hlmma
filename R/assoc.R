@@ -22,6 +22,11 @@
 # @param covariates NULL or an n sample by p covariate matrix where row
 #   names are sample id.  If NULL, intercept must be TRUE.
 # @param intercept is a boolean on whether an intercept should be modeled
+# @param row_sum is a constant that the sum of genetic data values per
+#   sample per locus should satisfy.  For example, the sum of expected
+#   haplotype type counts is 2.  When row_sum is specified the genetic
+#   data values are rescaled to satisfy row_sum exactly. Defaults to 0,
+#   no rescaling performed.
 # @return List(contig_name_1 = List(fstats = numeric vector,
 #                                   pos = numeric vector of genomic 
 #                                         coordinates, vcf 1-based),
@@ -33,7 +38,8 @@ stream_ctg_assoc <- function(bconn,
                              phenotypes, 
                              grm, 
                              covariates = NULL,
-                             intercept = TRUE) {
+                             intercept = TRUE,
+                             row_sum = 0) {
 
     # TODO: add check for format_id in set of formats stored
     # in bcf.  To do this I need to add the format key enumeration
@@ -44,6 +50,7 @@ stream_ctg_assoc <- function(bconn,
         stop(invalid_data_msg(is_val))
 
     samp_names <- names(phenotypes)
+
     if (!(is_val <- is_valid_bconn(bconn, samp_names)))
         stop(invalid_data_msg(is_val))
 
@@ -58,6 +65,9 @@ stream_ctg_assoc <- function(bconn,
     # the user was not expecting this.
     if (is.null(covariates) && !intercept)
         stop("When covariates are NULL, the intercept must be TRUE")
+
+    if (!(is_val <- is_valid_row_sum(row_sum, k_fmt(bconn, format_id))))
+        stop(invalid_data_msg(is_val))
 
     # construct reduced model design matrix, this will be some
     # combination of an intercept term and input covariates
@@ -77,20 +87,13 @@ stream_ctg_assoc <- function(bconn,
                         grm,
                         design_matrix)
 
-    if (is.null(covariates)) {
-        return(stream_ctg_assoc_no_covs_(bconn,
-                                         format_id,
-                                         phenotypes,
-                                         grm,
-                                         vpars))
-    }
-
     return(stream_ctg_assoc_(bconn,
                              format_id,
                              phenotypes,
-                             covariates,
+                             design_matrix,
                              grm,
-                             vpars))
+                             vpars,
+                             row_sum))
 }
 
 

@@ -221,22 +221,14 @@ OlsResult ols_sse_(const Eigen::MatrixXd& x,
 }
 
 
-Rcpp::List stream_ctg_assoc_no_covs_(bconn_t bconn, 
-        const char* format_id,
-        const Rcpp::NumericVector& phenotypes,
-        const Rcpp::NumericMatrix& grm,
-        const Rcpp::List& var_components) {
-    Rcpp::stop("not implemented error");
-}
-
-
 // [[Rcpp::export]]
 Rcpp::List stream_ctg_assoc_(bconn_t bconn, 
         const char* format_id,
         const Rcpp::NumericVector& phenotypes,
         const Rcpp::NumericMatrix& covariates,
         const Rcpp::NumericMatrix& grm,
-        const Rcpp::List& var_components) {
+        const Rcpp::List& var_components,
+        const double row_sum) {
 
     if (!bcfio::is_open(bconn.get()))
         Rcpp::stop(status_msg(Status::ErrBcfNotOpen));
@@ -293,7 +285,8 @@ Rcpp::List stream_ctg_assoc_(bconn_t bconn,
             format_id,
             y, 
             covars, 
-            eig_transform);
+            eig_transform,
+            select_func_gmat_update<float>(row_sum));
     case BCF_HT_INT:
         Rcpp::stop("Not implemented error");
     }
