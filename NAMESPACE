@@ -1,4 +1,4 @@
-useDynLib(hwas)
+useDynLib(hlmma)
 import(Rcpp)
 
 

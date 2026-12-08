@@ -2,6 +2,16 @@
 #define RASSOC_H
 
 
+// RcppEigen is part of matrix.h
+
+// HWAS headers
+#include <matrix.h>
+#include <status.h>
+#include <bcfio.h>
+#include <Rbcfio.h>
+#include <tables.h>
+#include <stats.h>
+
 // STL headers
 #include <cstdint>
 #include <cmath>
@@ -14,158 +24,52 @@
 #include <functional>
 
 
-// R headers
-#include <Rcpp.h>
-#include <RcppEigen.h>
-
-// HWAS headers
-#include <status.h>
-#include <bcfio.h>
-#include <Rbcfio.h>
-
-
-
-typedef Eigen::Map<Eigen::MatrixXd> mapmat_t;
-typedef Eigen::Map<Eigen::VectorXd> mapvec_t;
 
 template <typename T>
-using func_gload_t = std::function<void(Eigen::MatrixXd&,
-        bcfio::BcfRecord<T>*)>;
+using func_gload_t = std::function<Status(matd_t&,bcfio::BcfRecord<T>*)>;
 
 template <typename T>
-using func_gload_kernel_t = std::function<void(Eigen::MatrixXd&,
+using func_gload_kernel_t = std::function<void(matd_t&,
         const T*,
         const uint32_t,
         const uint16_t)>;
 //     f_gmat_kernel_t;
 
 
-enum struct StatStatus: int {
-    Success                         = 0,
-    ErrFullAndReducedModelEq        = -2,
-    ErrFullModelSpansSampleSpace    = -3,
-};
-
-
-struct OlsResult {
-    OlsResult(): sse(0), df(0) {};
-    OlsResult(double sse_, int df_): sse(sse_), df(df_) {};
-    double sse; // sum squared errors
-    int df;   // degrees of freedom 
-};
-
-
-struct AssocRec {
-    int64_t pos;
-    double fstat;
-    double df_numerator;
-    double df_denom;
-    StatStatus status;
-};
-
-struct CtgAssociations{
-public:
-    CtgAssociations()                                   = delete;
-    CtgAssociations(const CtgAssociations&)             = delete;
-    CtgAssociations(CtgAssociations&&)                  = delete;
-    CtgAssociations& operator=(const CtgAssociations&)  = delete;
-    CtgAssociations& operator=(CtgAssociations&&)       = delete;
-
-    ~CtgAssociations();
-
-    static std::unique_ptr<CtgAssociations> init(const char* contig,
-            uint32_t cap);
-
-    Status update(int64_t pos, 
-            const OlsResult& ols_reduced,
-            const OlsResult& ols_full);
-
-    Rcpp::String contig_r_str() const;
-    Rcpp::NumericMatrix to_r() const;
-
-private:
-    Status realloc_();
-
-    CtgAssociations(const char* contig,
-            AssocRec* recs,
-            uint32_t cap) :
-        contig_(contig),
-        recs_(recs),
-        cap_(cap),
-        size_(0) {};
-
-    const char* contig_;
-
-    AssocRec* recs_;
-
-    uint32_t cap_;
-    uint32_t size_;
-};
-
-typedef std::unique_ptr<CtgAssociations> ctg_assoc_t;
-
-struct Associations {
-    Associations(uint32_t mpos_): mpos(mpos_) {};
-
-    CtgAssociations* switch_contig(bcfio::Bcf* bid, uint32_t ctg_rid);
-    Rcpp::List to_r();
-
-    uint32_t mpos;
-    std::map<uint32_t, ctg_assoc_t> results;
-};
-
-// @brief Compute the sum of squared errors under OLS
-// @description Rencher and Schaalje's book "Linear Models in statistics
-//  defines the sum squared errors (SSE) as
-//
-//  SSE = sum_i (y_i - x_i\hat{beta})^2
-//      = y^Ty - \hat{\beta}^T X^T y
-//
-//  Which under the ordinary least squares (OLS) solution to \hat{\beta}
-//
-//  SSE = y^T (I - H) y
-//
-//  where
-//
-//  H = X (X^T X)^{-1} X^T 
-//
-//  is the projection matrix to the column space of X. I - H is then the 
-//  idempotent matrix projecting the data to the residual / error 
-//  subspace of the data y.  
-//
-//  This understanding is important as it is the basis for the approach
-//  in the ols_sse_ function.  In this fuction the QR decomposition of
-//  matrix x is performed.  The values of the response variable, y, are
-//  transformed to the basis defined by Q.  The components of the
-//  transformed y that are in the colspace(x) are set to zero.  The 
-//  squared vector norm is the sum squared errors.
-// @param x Is the n sample x p predictor design matrix
-// @param y Is the n sample column vector of sample responses
-// @param qr Is the pre-allocated n sample x n sample qr matrix object
-// @param yerr Is the pre-allocated n sample column vector for 
-//  sample errors
-// @return the sum squared errors of the linear model
-OlsResult ols_sse_(const Eigen::MatrixXd& x, 
-        const Eigen::VectorXd& y,
-        Eigen::VectorXd& yerr,
-        Eigen::ColPivHouseholderQR<Eigen::MatrixXd>&);
-
-
 struct MatrixBlock {
-    Eigen::Index ridx;
-    Eigen::Index cidx;
-    Eigen::Index rsize;
-    Eigen::Index csize;
+    idx_t ridx;
+    idx_t cidx;
+    idx_t rsize;
+    idx_t csize;
 };
 
 
+// @brief Get function that copies data from BcfRecord to matd_t
+// @description Genetic data that are loaded for association analysis
+//  exists in, at least, two types.  The first is that the N sample
+//  by K dimensional genetic data matrix X have no constraints and can
+//  be copied.  The second is that for any sample i the sum over values
+//  K, \sum_{k=1}^K X_{ik} = C, is equal to a constant C.  This
+//  has implications in the rank of subsequent statistical design 
+//  matrices.  An issue that I have come accross in data of type two is
+//  that they are sometimes written to file to fixed decimal places.  This 
+//  means that the sum over K for each samples i will not necessarily be 
+//  equal to the expected constant.  As such, I have added an the argument
+//  row_sum so that the user may specify the value that the data are expected 
+//  to satisfy.  Data that do not satisfy the row_sum are rescaled to do so.  
+//  This function picks the function for copying data based upon row_sum
+//  value.
+// @param row_sum is a number >= 0. 0 indicates that no rescaling of 
+//  data is to be conducted.  Otherwise rescale data so that the sum
+//  of each row is row_sum
+// @return a function to  be used to copy data from BcfRecord to matrix
 template <typename T>
 func_gload_t<T> select_func_gmat_update(const double row_sum) {
 
     func_gload_kernel_t<T> kernel;
     
     if (row_sum == 0)
-        kernel = [] (Eigen::MatrixXd& gdata, 
+        kernel = [] (matd_t& gdata, 
                 const T* data,
                 const uint32_t nrow,
                 const uint16_t ncol) {
@@ -178,7 +82,7 @@ func_gload_t<T> select_func_gmat_update(const double row_sum) {
             }
         };
     else {
-        kernel = [row_sum] (Eigen::MatrixXd& gdata, 
+        kernel = [row_sum] (matd_t& gdata, 
                 const T* data,
                 const uint32_t nrow,
                 const uint16_t ncol) {
@@ -199,20 +103,23 @@ func_gload_t<T> select_func_gmat_update(const double row_sum) {
         };
     }
     
-    return [kernel = std::move(kernel)](Eigen::MatrixXd& gdata, 
+    return [kernel = std::move(kernel)](matd_t& gdata, 
             bcfio::BcfRecord<T>* brec) {
+
+        if (brec == nullptr)
+            return Status::ErrInvalidInput;
+
+        if (static_cast<uint32_t>(gdata.rows()) != brec->nrow)
+            return Status::ErrInvalidInput;
+
+        if (static_cast<uint16_t>(gdata.cols()) != brec->ncol)
+            return Status::ErrInvalidInput;
+
         kernel(gdata, brec->data, brec->nrow, brec->ncol);
+
+        return Status::Success;
     };
 }
-
-//            for (uint16_t j = 0; j < brec->ncol; j++)
-//                gdata(i, j) = data[j];
-//
-// template <typename T>
-// void update_genetic_data_matrix_(Eigen::MatrixXd& gdata,
-//         const bcfio::BcfRecord<T>* brec) {
-// 
-// }
 
 
 // Here we load records, one-at-a-time, for association analysis.
@@ -224,32 +131,36 @@ func_gload_t<T> select_func_gmat_update(const double row_sum) {
 // @param bid is a pointer to the open bcf stream
 // @param format_id is th format key for retrieving genetic data from
 //  bcf file
-// @param y is the transformed phenotypes
-// @param x is 
+// @param y is the phenotypes
+// @param x_reduced is the design matrix of the null / reduced model
+// @param eig_transform is the N sample by N sample matrix L^{-1/2} Q^T
+//  where L and Q are teh eigen values and vectors, respectively, of
+//  the modeled phenotype covariance matrix.  
+// @param func_gmat_update function for loading genetic data from a
+//  bcfio::BcfRecord to an Eigen matrix.
 template <typename T>
 Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
         const char* format_id,
-        const Eigen::VectorXd& y,
-        const Eigen::MatrixXd& covars,
-        const Eigen::MatrixXd& eig_transform,
+        const vecd_t& y,
+        const matd_t& x_reduced,
+        const matd_t& eig_transform,
         func_gload_t<T> func_gmat_update) {
 
-
     // Prepare variables and run OLS on reduced model.  
-    Eigen::Index nsamps = y.size();
+    idx_t nsamps = y.size();
 
-    Eigen::VectorXd ytransformed = eig_transform * y;
+    // transformed variables have suffix _tf
+    vecd_t y_tf = eig_transform * y;
 
-    Eigen::Index p_reduced = covars.cols();
-    Eigen::MatrixXd x_reduced = eig_transform * covars;
+    idx_t p_reduced = x_reduced.cols();
+    matd_t x_reduced_tf = eig_transform * x_reduced;
 
     // Allocate memory for error vector
-    Eigen::VectorXd yerr(nsamps);
+    vecd_t yerr(nsamps);
 
-    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr_reduced(nsamps, 
-            p_reduced);
-    OlsResult ols_reduced = ols_sse_(x_reduced, 
-            ytransformed, 
+    qr_t qr_reduced(nsamps, p_reduced);
+    OlsResult ols_reduced = ols_sse_(x_reduced_tf, 
+            y_tf, 
             yerr, 
             qr_reduced);
 
@@ -267,17 +178,14 @@ Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
     if (status != Status::Success)
         Rcpp::stop(status_msg(status));
 
-    Eigen::Index gdata_ncols = static_cast<Eigen::Index>(kfeatures);
+    matd_t gdata(nsamps, static_cast<idx_t>(kfeatures));
+    matd_t xfull_tf(nsamps, x_reduced_tf.cols() + gdata.cols());
 
-    Eigen::Index p_full = p_reduced + gdata_ncols;
-    MatrixBlock gblc { 0, p_reduced, nsamps, gdata_ncols };
+    MatrixBlock gblc { 0, x_reduced_tf.cols(), nsamps, gdata.cols() };
 
-    Eigen::MatrixXd xfull(nsamps, p_full);
-    xfull.block(0, 0, nsamps, p_reduced) = x_reduced;
+    xfull_tf.block(0, 0, nsamps, x_reduced_tf.cols()) = x_reduced_tf;
 
-    Eigen::MatrixXd gdata(nsamps, gdata_ncols);
-
-    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr_full(nsamps, p_full);
+    qr_t qr_full(nsamps, xfull_tf.cols());
 
     // Prepare for reading records from bcf file
     bcfio::brec_t<T> brec = bcfio::BcfRecord<T>::init();
@@ -286,11 +194,7 @@ Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
 
 
     // Instantiate contig and position variables
-    uint32_t m_pos = 100000;
-    if (!bid->pos.empty())
-        m_pos = static_cast<uint32_t>(bid->pos.size());
-
-    Associations results { m_pos };
+    StatsTables<ContigFstatTable> stables {};
      
     OlsResult ols_full;
      
@@ -298,10 +202,16 @@ Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
     if (status != Status::Success)
         Rcpp::stop("Could not read bcf data");
 
+    // To avoid contig lookups in StatsTables instance for each record
+    // keep track of the current contig id and keep a pointer to the
+    // ContigFstatTable that results are currently being stored.  When,
+    // or if, the contig changes then update the current and previous
+    // contig ids and get the associated pointer to the ContigFstatTable
     int32_t curr_ctg_rid = brec->rec->rid;
     int32_t prev_ctg_rid = curr_ctg_rid;
-    CtgAssociations* curr_res = results.switch_contig(bid, curr_ctg_rid);
-    if (curr_res == nullptr)
+
+    ContigFstatTable* ctable = stables.get_table(bid, curr_ctg_rid);
+    if (ctable == nullptr)
         Rcpp::stop("this should not be possible");
 
     // Run the analysis until we have tested all genomic locations
@@ -323,25 +233,25 @@ Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
 
         // Need to switch contigs
         if (prev_ctg_rid != curr_ctg_rid) {
-            curr_res = results.switch_contig(bid, curr_ctg_rid);
-            if (curr_res == nullptr)
+            ctable = stables.get_table(bid, curr_ctg_rid);
+            if (ctable == nullptr)
                 Rcpp::stop("this should not be possible");
         }
 
-        // update 
-        func_gmat_update(gdata, brec.get());
+        // update design matrix of full model with genetic data
+        status = func_gmat_update(gdata, brec.get());
         if (status != Status::Success)
             Rcpp::stop(status_msg(status));
 
         // transform genetic data and store in xfull design matrix
-        xfull.block(gblc.ridx, gblc.cidx, 
-                gblc.rsize, gblc.csize) = eig_transform * gdata;
+        xfull_tf.block(gblc.ridx, gblc.cidx, 
+                    gblc.rsize, gblc.csize) = eig_transform * gdata;
 
-        ols_full = ols_sse_(xfull, ytransformed, yerr, qr_full);
+        ols_full = ols_sse_(xfull_tf, y_tf, yerr, qr_full);
         
-        status = curr_res->update(pos, ols_reduced, ols_full);
-        if (status != Status::Success)
-            Rcpp::stop(status_msg(status));
+        ctable->update(calc_fstat(ols_reduced, ols_full));
+
+        // status = curr_res->update(pos, ols_reduced, ols_full);
 
         prev_ctg_rid = curr_ctg_rid;
 
@@ -353,7 +263,7 @@ Rcpp::List run_stream_ctg_assoc_(bcfio::Bcf* bid,
     if (status != Status::EndOfFile)
         Rcpp::stop(status_msg(Status::ErrParseBcf)); 
 
-    return results.to_r();
+    return stables.to_r();
 }
 
 
@@ -377,11 +287,5 @@ Rcpp::List stream_ctg_assoc_(bconn_t bconn,
         const Rcpp::NumericMatrix& grm,
         const Rcpp::List& var_components,
         const double row_sum);
-
-
-Rcpp::List assoc_no_covars_(const Rcpp::NumericMatrix&,
-        const Rcpp::NumericVector& phenotypes,
-        const Rcpp::NumericMatrix& grm,
-        const Rcpp::List& var_components);
 
 #endif

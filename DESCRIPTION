@@ -1,12 +1,18 @@
-Package: hwas
-Version: 0.3.2
+Package: hlmma
+Version: 0.4.2
 Date: 2026-04-23
-Title: bcf reader for R and genetic association analysis
+Title: HTSlib data streaming for Linear Mixed Model Analysis
 Author: Robert Vogel [aut,cre]
 Maintainer: Robert Vogel <rmvogel@ucsd.edu>
 Depends: R (> 4.0)
 Imports: Rcpp (>= 1.1)
 LinkingTo: Rcpp, RcppEigen
-Description: Reading genetic data can be tough.
+Description: Genetic data is often stored in the vcf/vcf.gz/bcf file
+    format and composed of multiple measurements per locus.  This
+    tool allows a user to stream genetic data from these file formats
+    for linear mixed model association analysis of quantitative traits.
+    Specifically, one can compute empirical genetic relationship
+    matrices, heritability, f-statistic, and empirical BLUP effect
+    size estimates.
 License: GPL-3
 SystemRequirements: htslib (>= 1.23), GNU make, pkg-config
